@@ -1,0 +1,20 @@
+/* VEY Wallet brand tokens. Keep in step with tokens.json (tools/check-brand.mjs verifies). */
+:root {
+  color-scheme: dark;
+  --bg: #07191b;
+  --panel: #0d2528;
+  --ink: #edf6ed;
+  --muted: #a2b8b6;
+  --line: #254144;
+  --mint: #bcf799;
+  --placeholder: #8da7a5;
+  --teal: #52b8a6;
+  --blue: #73a7df;
+  --violet: #ba9adf;
+  --amber: #edce80;
+  --danger: #ff8f8f;
+  --logo-ground: #010215;
+  --font-body: system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, monospace;
+  --radius: 4px;
+}
