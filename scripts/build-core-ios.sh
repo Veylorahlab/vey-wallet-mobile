@@ -60,7 +60,7 @@ build_slice() {
     rm -rf "$P/b-unbound"; mkdir "$P/b-unbound"; tar -xzf "$DL/unbound.tgz" -C "$P/b-unbound" --strip-components=1
     ( cd "$P/b-unbound"
       ./configure --host=aarch64-apple-darwin --disable-shared --enable-static --without-pyunbound \
-        --with-libexpat=no --with-ssl="$P" --with-libevent=no --without-pythonmodule --disable-flto \
+        --with-libexpat="$SYSROOT/usr" --with-ssl="$P" --with-libevent=no --without-pythonmodule --disable-flto \
         --with-pthreads --with-libunbound-only --prefix="$P" \
         CC="$CC" CFLAGS="$CF" LDFLAGS="-arch arm64 -isysroot $SYSROOT"
       make -j"$JOBS" && make install )
