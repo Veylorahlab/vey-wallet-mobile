@@ -45,7 +45,7 @@ build_slice() {
   if [ ! -f "$P/lib/libssl.a" ]; then
     rm -rf "$P/b-openssl"; mkdir "$P/b-openssl"; tar -xzf "$DL/openssl.tgz" -C "$P/b-openssl" --strip-components=1
     ( cd "$P/b-openssl"
-      CC="$CC" CFLAGS="$CF" ./Configure darwin64-arm64-cc no-shared no-apps no-tests no-dso no-async no-engine \
+      CC="$CC" CFLAGS="$CF" ./Configure darwin64-arm64-cc no-shared no-apps no-tests no-dso no-async \
         no-ui-console --prefix="$P" --openssldir="$P/etc"
       make -j"$JOBS" build_libs && make install_dev )
   fi
