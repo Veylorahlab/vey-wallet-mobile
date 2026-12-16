@@ -19,10 +19,11 @@ fetch() { # url sha256 file
   [ -f "$DL/$3" ] || curl -fsSL -o "$DL/$3" "$1"
   echo "$2  $DL/$3" | shasum -a 256 -c - >&2
 }
-BOOST_V=1.91.0-1; OPENSSL_V=3.5.8; SODIUM_V=1.0.18; UNBOUND_V=1.25.2
+ZMQ_V=4.3.5; BOOST_V=1.91.0-1; OPENSSL_V=3.5.8; SODIUM_V=1.0.18; UNBOUND_V=1.25.2
 fetch "https://github.com/boostorg/boost/releases/download/boost-$BOOST_V/boost-$BOOST_V-b2-nodocs.tar.gz" b5a3d1490118e012f8b12688240d981bcdfcd009fd35bc70d120fbc907df4f7c boost.tgz
 fetch "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_V/openssl-$OPENSSL_V.tar.gz" a8f84a39918ec6415ce765d9b429d313ba97b8143169c172e734b9514464f5b2 openssl.tgz
 fetch "https://github.com/jedisct1/libsodium/releases/download/$SODIUM_V-RELEASE/libsodium-$SODIUM_V.tar.gz" 6f504490b342a4f8a4c4a02fc9b866cbef8622d5df4e5452b46be121e46636c1 sodium.tgz
+fetch "https://github.com/zeromq/libzmq/releases/download/v$ZMQ_V/zeromq-$ZMQ_V.tar.gz" 6653ef5910f17954861fe72332e68b03ca6e4d9c7160eb3a8de5a5a913bfab43 zeromq.tgz
 fetch "https://www.nlnetlabs.nl/downloads/unbound/unbound-$UNBOUND_V.tar.gz" 0d92275c703d5f5f8baba3dab22117dd8c29b495588a5c229768ed6581566600 unbound.tgz
 
 SRC="$("$HERE/scripts/fetch-core-source.sh")"
@@ -65,6 +66,14 @@ build_slice() {
         CC="$CC" CFLAGS="$CF" LDFLAGS="-arch arm64 -isysroot $SYSROOT"
       make -j"$JOBS" && make install )
   fi
+  if [ ! -f "$P/lib/libzmq.a" ]; then
+    rm -rf "$P/b-zmq"; mkdir "$P/b-zmq"; tar -xzf "$DL/zeromq.tgz" -C "$P/b-zmq" --strip-components=1
+    ( cd "$P/b-zmq"
+      ./configure --host=aarch64-apple-darwin --without-documentation --disable-shared --enable-static \
+        --without-libsodium --disable-curve --disable-Werror --prefix="$P" \
+        CC="$CC" CXX="$CXX" CFLAGS="$CF" CXXFLAGS="$CF -std=c++17" LDFLAGS="-arch arm64 -isysroot $SYSROOT"
+      make -j"$JOBS" && make install )
+  fi
   if [ ! -f "$P/lib/libboost_system.a" ] && [ ! -f "$P/lib/libboost_thread.a" ]; then
     rm -rf "$P/b-boost"; mkdir "$P/b-boost"; tar -xzf "$DL/boost.tgz" -C "$P/b-boost" --strip-components=1
     ( cd "$P/b-boost"
@@ -76,6 +85,7 @@ build_slice() {
   fi
 
   local B="$SRC/build-ios-$slice"
+  export PKG_CONFIG_LIBDIR="$P/lib/pkgconfig" PKG_CONFIG_PATH="$P/lib/pkgconfig"
   cmake -S "$SRC" -B "$B" -G Ninja \
     -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$sdk" -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN_IOS" -DCMAKE_BUILD_TYPE=Release -DSTATIC=ON \
@@ -88,7 +98,7 @@ build_slice() {
 
   # One self-contained archive per slice: veycore plus every static library it needs.
   local libs=(); while IFS= read -r f; do libs+=("$f"); done < <(find "$B" -name '*.a' ! -path '*/CMakeFiles/*' | sort)
-  libs+=("$P"/lib/libssl.a "$P"/lib/libcrypto.a "$P"/lib/libsodium.a "$P"/lib/libunbound.a "$P"/lib/libboost_*.a)
+  libs+=("$P"/lib/libssl.a "$P"/lib/libcrypto.a "$P"/lib/libsodium.a "$P"/lib/libunbound.a "$P"/lib/libzmq.a "$P"/lib/libboost_*.a)
   mkdir -p "$WORK/out-$slice"
   xcrun libtool -static -o "$WORK/out-$slice/libveycore_all.a" "${libs[@]}"
   mkdir -p "$WORK/out-$slice/Headers"; cp "$HERE/core/include/veycore.h" "$WORK/out-$slice/Headers/"
