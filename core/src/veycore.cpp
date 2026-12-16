@@ -27,6 +27,18 @@
 
 #include "wallet/api/wallet2_api.h"
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+#include <libkern/OSCacheControl.h>
+// The proof-of-work library links a code generator that calls this compiler-runtime routine, which iOS
+// does not provide. The wallet never runs that code; this keeps the static library linkable.
+extern "C" void __clear_cache(void *begin, void *end) {
+  sys_icache_invalidate(begin, static_cast<size_t>(static_cast<char *>(end) - static_cast<char *>(begin)));
+}
+#endif
+#endif
+
 namespace {
 
 using Json = rapidjson::Document;
