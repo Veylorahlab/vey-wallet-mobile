@@ -17,11 +17,10 @@ android {
         }
     }
     // Release signing comes from the environment (CI secrets); nothing is stored in the repository.
-    signingConfigs {
-        release {
-            def ks = System.getenv("VEY_KEYSTORE_PATH")
-            if (ks) {
-                storeFile file(ks)
+    if (System.getenv("VEY_KEYSTORE_PATH")) {
+        signingConfigs {
+            release {
+                storeFile file(System.getenv("VEY_KEYSTORE_PATH"))
                 storePassword System.getenv("VEY_KEYSTORE_PASSWORD")
                 keyAlias System.getenv("VEY_KEY_ALIAS")
                 keyPassword System.getenv("VEY_KEY_PASSWORD")
