@@ -32,6 +32,11 @@ if ! grep -q 'NOT CMAKE_SYSTEM_NAME STREQUAL "iOS"' "$SRC/CMakeLists.txt"; then
   sed -i.bak 's/^if (IOS)$/if (IOS AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")/' "$SRC/CMakeLists.txt"
 fi
 
+# The block miner reads Mac power-source state through IOKit, which iOS does not have; a phone wallet
+# never mines, so drop those includes and take the existing "iOS" branch of that code.
+MINER="$SRC/src/cryptonote_basic/miner.cpp"
+sed -i.bak -e '/#include <IOKit\//d' -e 's/#if TARGET_OS_MAC \&\& (/#if TARGET_OS_MAC \&\& !TARGET_OS_IPHONE \&\& (/' "$MINER"
+
 build_slice() {
   local slice="$1" sdk plat
   if [ "$slice" = device ]; then sdk=iphoneos; plat="-miphoneos-version-min=$MIN_IOS"
