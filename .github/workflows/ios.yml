@@ -42,7 +42,7 @@ jobs:
         run: |
           xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+            -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
       - name: Unsigned archive
         working-directory: app/ios/App
         run: |
