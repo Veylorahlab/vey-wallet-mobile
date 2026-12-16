@@ -1,0 +1,32 @@
+name: Android build
+on:
+  push:
+    branches: [dev/**]
+  workflow_dispatch:
+jobs:
+  core:
+    uses: ./.github/workflows/core-android.yml
+  app:
+    needs: core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/download-artifact@v4
+        with:
+          name: libveycore-android
+          path: plugins/vey-core/android/src/main/jniLibs
+      - run: npm ci && npm run build && npx cap sync android
+        working-directory: app
+      - name: Build debug APK and (unsigned) release AAB
+        working-directory: app/android
+        run: ./gradlew --no-daemon assembleDebug bundleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vey-wallet-android
+          path: |
+            app/android/app/build/outputs/apk/debug/*.apk
+            app/android/app/build/outputs/bundle/release/*.aab

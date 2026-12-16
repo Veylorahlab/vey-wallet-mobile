@@ -1,0 +1,97 @@
+name: Release iOS (signed IPA)
+on:
+  workflow_dispatch:
+    inputs:
+      version_name: { description: "Marketing version, e.g. 1.0.0", required: true }
+      build_number: { description: "Build number, higher than the last upload", required: true }
+      upload: { description: "Upload to TestFlight", type: boolean, default: false }
+jobs:
+  core:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "aarch64-apple-ios" }
+      - run: brew install cmake ninja autoconf automake libtool pkg-config
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .work/dl
+            .work/ios-device
+          key: ios-deps-device-${{ hashFiles('scripts/build-core-ios.sh') }}
+      - run: scripts/build-core-ios.sh device
+      - uses: actions/upload-artifact@v4
+        with:
+          name: veycore-xcframework-device
+          path: plugins/vey-core/ios/Frameworks/veycore.xcframework
+  ipa:
+    needs: core
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - uses: actions/download-artifact@v4
+        with:
+          name: veycore-xcframework-device
+          path: plugins/vey-core/ios/Frameworks/veycore.xcframework
+      - run: npm ci && npm run build && npx cap sync ios
+        working-directory: app
+      - name: Import signing assets
+        env:
+          CERT_B64: ${{ secrets.IOS_DISTRIBUTION_CERT_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERT_PASSWORD }}
+          PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          for v in CERT_B64 CERT_PASSWORD PROFILE_B64; do
+            [ -n "${!v}" ] || { echo "A required signing secret is not set (see docs/release.md)"; exit 1; }
+          done
+          KC="$RUNNER_TEMP/build.keychain"; KCPW="$(uuidgen)"
+          security create-keychain -p "$KCPW" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KCPW" "$KC"
+          echo "$CERT_B64" | base64 -d > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KC"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KCPW" "$KC"
+          security list-keychains -d user -s "$KC" login.keychain
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          echo "$PROFILE_B64" | base64 -d > "$RUNNER_TEMP/profile.mobileprovision"
+          UUID=$(/usr/libexec/PlistBuddy -c 'Print UUID' /dev/stdin <<<"$(security cms -D -i "$RUNNER_TEMP/profile.mobileprovision")")
+          NAME=$(/usr/libexec/PlistBuddy -c 'Print Name' /dev/stdin <<<"$(security cms -D -i "$RUNNER_TEMP/profile.mobileprovision")")
+          cp "$RUNNER_TEMP/profile.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
+          echo "PROFILE_NAME=$NAME" >> "$GITHUB_ENV"
+      - name: Archive and export
+        working-directory: app/ios/App
+        env:
+          TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
+            -archivePath build/VEYWallet.xcarchive \
+            MARKETING_VERSION="${{ inputs.version_name }}" CURRENT_PROJECT_VERSION="${{ inputs.build_number }}" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" archive
+          cat > build/export.plist <<P
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>provisioningProfiles</key><dict><key>uk.co.veylorah.wallet</key><string>$PROFILE_NAME</string></dict>
+          </dict></plist>
+          P
+          xcodebuild -exportArchive -archivePath build/VEYWallet.xcarchive -exportPath build/ipa -exportOptionsPlist build/export.plist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vey-wallet-release-ipa
+          path: app/ios/App/build/ipa/*.ipa
+      - name: Upload to TestFlight
+        if: ${{ inputs.upload }}
+        env:
+          KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+          KEY_B64: ${{ secrets.APPSTORE_API_KEY_P8_BASE64 }}
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          echo "$KEY_B64" | base64 -d > ~/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8
+          xcrun altool --upload-app --type ios --file app/ios/App/build/ipa/*.ipa --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"

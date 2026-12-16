@@ -287,7 +287,11 @@ void cmd_status(const Json &, Writer &out) {
   }
   auto *w = g_wallet;
   kv(out, "open", true);
-  const auto conn = w->connected();
+  Veylorah::Wallet::ConnectionStatus conn = Veylorah::Wallet::ConnectionStatus_Disconnected;
+  try {
+    conn = w->connected();
+  } catch (const std::exception &) { // no node configured yet on a freshly opened wallet
+  }
   kv(out, "connection", conn == Veylorah::Wallet::ConnectionStatus_Connected ? "connected"
                         : conn == Veylorah::Wallet::ConnectionStatus_WrongVersion ? "wrongVersion"
                         : "disconnected");
@@ -404,9 +408,9 @@ void cmd_commit_tx(const Json &req, Writer &out) {
   auto *w = need_wallet();
   uint64_t id = 0;
   auto *tx = pending_arg(req, id);
+  const std::vector<std::string> txids = tx->txid(); // read before commit, which consumes the pending set
   const bool ok = tx->commit();
   const std::string err = ok ? std::string() : tx->errorString();
-  const std::vector<std::string> txids = tx->txid();
   const std::string note = str_arg(req, "note", "");
   g_pending.erase(id);
   if (ok && !note.empty())

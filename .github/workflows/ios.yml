@@ -1,0 +1,58 @@
+name: iOS build
+on:
+  push:
+    branches: [dev/**]
+  workflow_dispatch:
+jobs:
+  core:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "aarch64-apple-ios,aarch64-apple-ios-sim" }
+      - run: brew install cmake ninja autoconf automake libtool pkg-config
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .work/dl
+            .work/ios-device
+            .work/ios-simulator
+          key: ios-deps-${{ hashFiles('scripts/build-core-ios.sh') }}
+      - run: scripts/build-core-ios.sh device simulator
+      - uses: actions/upload-artifact@v4
+        with:
+          name: veycore-xcframework
+          path: plugins/vey-core/ios/Frameworks/veycore.xcframework
+          if-no-files-found: error
+  app:
+    needs: core
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - uses: actions/download-artifact@v4
+        with:
+          name: veycore-xcframework
+          path: plugins/vey-core/ios/Frameworks/veycore.xcframework
+      - run: npm ci && npm run build && npx cap sync ios
+        working-directory: app
+      - name: Simulator build
+        working-directory: app/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Unsigned archive
+        working-directory: app/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -archivePath build/VEYWallet.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO archive
+          cd build && zip -qr VEYWallet-unsigned.xcarchive.zip VEYWallet.xcarchive
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vey-wallet-ios
+          path: |
+            app/ios/App/build/VEYWallet-unsigned.xcarchive.zip
+            app/ios/App/build/Build/Products/Debug-iphonesimulator/App.app

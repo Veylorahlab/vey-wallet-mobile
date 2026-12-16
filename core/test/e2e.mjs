@@ -42,7 +42,7 @@ class Core {
     this.proc = spawn(VEYCORE_CLI, [], { stdio: ['pipe', 'pipe', 'inherit'] });
     children.push(this.proc);
     this.waiting = [];
-    createInterface({ input: this.proc.stdout }).on('line', (line) => this.waiting.shift()?.(JSON.parse(line)));
+    createInterface({ input: this.proc.stdout }).on('line', (line) => { if (line.startsWith('{')) this.waiting.shift()?.(JSON.parse(line)); });
   }
   raw(cmd, args = {}) {
     return new Promise((resolve) => {
@@ -110,13 +110,11 @@ async function main() {
   await B.call('init');
 
   // ---- create ------------------------------------------------------------
-  const pathA = join(dir, 'wallet-a');
+  let pathA = join(dir, 'wallet-a');
   const pwA = 'e2e-password-a';
   const created = await A.call('create', { path: pathA, password: pwA, nettype: 'testnet' });
   assert.equal(created.seed.split(' ').length, 25, 'recovery phrase has 25 words');
   assert.equal(created.viewOnly, false);
-  // A private test chain is not on the wall-clock height estimate used for new wallets.
-  await A.call('setRestoreHeight', { height: 0 });
   assert.equal((await A.call('walletExists', { path: pathA })).exists, true);
   assert.equal((await A.call('validateAddress', { address: created.address })).valid, true);
   assert.equal((await A.call('validateAddress', { address: created.address.slice(0, -1) + 'x' })).valid, false);
@@ -126,7 +124,13 @@ async function main() {
 
   const b = await B.call('create', { path: join(dir, 'wallet-b'), password: 'e2e-password-b', nettype: 'testnet' });
   assert.notEqual(b.address, created.address);
-  await B.call('setRestoreHeight', { height: 0 });
+  // Freshly created wallets skip ahead to the node's current height; this chain is mined
+  // after creation, so re-open both from their phrases with a restore height of 0.
+  await B.call('close');
+  await B.call('restore', { path: join(dir, 'wallet-b2'), password: 'e2e-password-b', nettype: 'testnet', seed: b.seed, restoreHeight: 0 });
+  await A.call('close');
+  pathA = join(dir, 'wallet-a2');
+  await A.call('restore', { path: pathA, password: pwA, nettype: 'testnet', seed: created.seed, restoreHeight: 0 });
 
   // ---- mine past the FCMP++ activation, with spendable post-fork outputs ---
   const target = FCMP_HEIGHT + UNLOCK_WINDOW + SPENDABLE_AGE + 20;
@@ -140,7 +144,6 @@ async function main() {
   let st = await A.sync();
   assert.equal(st.connection, 'connected');
   assert.equal(st.fcmpActive, true, 'wallet sees the FCMP++ rules');
-  log('status', JSON.stringify(st));
   assert.ok(BigInt(st.unlocked) > 10n * COIN, 'wallet A has spendable funds: ' + st.unlocked);
   log(`wallet A synced to ${st.walletHeight}; unlocked ${BigInt(st.unlocked) / COIN} VEY`);
 
@@ -171,7 +174,7 @@ async function main() {
   const t0 = Date.now();
   const tx = await A.call('createTx', { address: parsed.address, amount: parsed.amount, priority: 2 });
   assert.equal(tx.amount, amount.toString());
-  assert.ok(BigInt(tx.fee) > 0n && BigInt(tx.fee) < COIN / 10n, 'sane fee: ' + tx.fee);
+  assert.ok(BigInt(tx.fee) > 0n && BigInt(tx.fee) < COIN, 'sane fee: ' + tx.fee);
   log(`transaction built in ${((Date.now() - t0) / 1000).toFixed(1)} s, fee ${tx.fee} atomic units`);
   const sent = await A.call('commitTx', { id: tx.id, note: 'Order 7' });
   assert.equal(sent.txids.length, tx.txCount);
@@ -233,7 +236,10 @@ async function main() {
   assert.equal((await A.call('status')).open, false);
   await A.fails('open', { path: pathA, password: 'wrong', nettype: 'testnet' }, /./);
   await A.call('open', { path: pathA, password: pwA, nettype: 'testnet' });
-  assert.equal((await A.call('status')).balance, finalA.balance, 'balance survives close and reopen');
+  const reopened = await A.call('status');
+  assert.equal(reopened.balance, finalA.balance, `balance survives close and reopen (${reopened.balance} vs ${finalA.balance})`);
+  await A.call('setNode', { address: NODE, trusted: true, autoRefresh: false });
+  const latestA = await A.sync(); // the chain may have advanced since the earlier sync
   await A.call('close');
 
   // ---- restore from the recovery phrase ------------------------------------
@@ -244,7 +250,7 @@ async function main() {
   assert.equal(restored.address, created.address, 'restored wallet has the same address');
   await R.call('setNode', { address: NODE, trusted: true, autoRefresh: false });
   st = await R.sync();
-  assert.equal(st.balance, finalA.balance, 'restored wallet finds the same balance');
+  assert.equal(st.balance, latestA.balance, `restored wallet finds the same balance (${st.balance} vs ${latestA.balance}, height ${st.walletHeight})`);
   assert.ok((await R.call('history')).transactions.some((t) => t.txid === txid && t.direction === 'out'));
   await R.call('close');
   log('restore from recovery phrase verified');

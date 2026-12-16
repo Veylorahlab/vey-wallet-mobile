@@ -1,0 +1,27 @@
+name: Android core
+on:
+  workflow_call:
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake ninja-build build-essential curl unzip pkg-config python3 bison libtool-bin autoconf automake
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: .work/veylorah/contrib/depends/sources
+          key: android-depends-src-${{ hashFiles('scripts/core-version.txt') }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .work/veylorah/contrib/depends/built
+            .work/veylorah/contrib/depends/aarch64-linux-android
+          key: android-depends-${{ hashFiles('scripts/core-version.txt', 'scripts/build-core-android.sh') }}
+      - run: scripts/build-core-android.sh arm64-v8a
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libveycore-android
+          path: plugins/vey-core/android/src/main/jniLibs
+          if-no-files-found: error
