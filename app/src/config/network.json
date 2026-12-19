@@ -1,0 +1,6 @@
+{
+  "nettype": "mainnet",
+  "rpcPort": 58081,
+  "fcmpActivationHeight": 24000,
+  "defaultNodes": []
+}

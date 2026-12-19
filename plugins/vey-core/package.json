@@ -1,0 +1,13 @@
+{
+  "name": "vey-core-plugin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bridges the VEY Wallet web layer to the Veylorah wallet library (veycore)",
+  "license": "BSD-3-Clause",
+  "files": ["android/src/main/", "android/build.gradle", "ios/Sources", "ios/Frameworks", "Package.swift"],
+  "capacitor": {
+    "ios": { "src": "ios" },
+    "android": { "src": "android" }
+  },
+  "peerDependencies": { "@capacitor/core": ">=8.0.0" }
+}
