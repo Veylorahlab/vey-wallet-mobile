@@ -33,8 +33,8 @@ jobs:
         env:
           VEY_KEYSTORE_PATH: ${{ runner.temp }}/upload.keystore
           VEY_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          VEY_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          VEY_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VEY_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'vey-upload' }}
+          VEY_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
           VEY_VERSION_NAME: ${{ inputs.version_name }}
           VEY_VERSION_CODE: ${{ inputs.version_code }}
         run: ./gradlew --no-daemon bundleRelease
