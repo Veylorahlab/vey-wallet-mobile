@@ -37,8 +37,12 @@ jobs:
           VEY_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
           VEY_VERSION_NAME: ${{ inputs.version_name }}
           VEY_VERSION_CODE: ${{ inputs.version_code }}
-        run: ./gradlew --no-daemon bundleRelease
+        run: ./gradlew --no-daemon assembleRelease bundleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: vey-wallet-release-aab
           path: app/android/app/build/outputs/bundle/release/*.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vey-wallet-release-apk
+          path: app/android/app/build/outputs/apk/release/*.apk
